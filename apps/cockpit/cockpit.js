@@ -890,6 +890,21 @@
     ];
   }
 
+  // Each fraction as a percent of the ring, with every slice at least a
+  // visible sliver plus its gap. The room that takes comes off the
+  // largest slice, so the slices still add up to the whole ring and a
+  // tiny last slice can't run past the top into the first one. Only the
+  // drawing is adjusted; the legend and hover text use the real numbers.
+  const PIE_MIN_SHARE = 0.3 + PIE_GAP;
+
+  function displayShares(fractions) {
+    const shares = fractions.map((f) => Math.max(f * 100, PIE_MIN_SHARE));
+    const excess = shares.reduce((sum, s) => sum + s, 0) - 100;
+    const largest = shares.indexOf(Math.max(...shares));
+    shares[largest] -= excess;
+    return shares;
+  }
+
   function arcPath(from, to) {
     const [x1, y1] = ringPoint(from);
     const [x2, y2] = ringPoint(to);
@@ -922,10 +937,11 @@
       return;
     }
     const total = devices.reduce((sum, row) => sum + row.sessions, 0);
+    const shares = displayShares(devices.map((row) => row.sessions / total));
     const segments = [];
     let start = 0;
-    for (const row of devices) {
-      const share = (row.sessions / total) * 100;
+    for (const [i, row] of devices.entries()) {
+      const share = shares[i];
       const title = svgEl("title", {}, [
         `${deviceLabel(row.deviceType)}: ` +
           `${fullNumber.format(row.sessions)} sessions ` +
@@ -943,10 +959,10 @@
           ),
         );
       } else {
-        // Half the gap off each end, and never shorter than a sliver, so
-        // a type with very few sessions still shows.
+        // Half the gap off each end. displayShares has made every share
+        // long enough for that to leave a visible sliver.
         const from = start + PIE_GAP / 2;
-        const to = Math.max(start + share - PIE_GAP / 2, from + 0.3);
+        const to = start + share - PIE_GAP / 2;
         segments.push(
           svgEl("path", { class: "pie-seg", d: arcPath(from, to), stroke }, [
             title,
@@ -976,6 +992,9 @@
     ]);
     // Share first, since that is what the ring shows; the count after
     // it, quieter, for anyone who wants the number.
+    // role="list": Safari drops the list role from a list styled
+    // without bullets. The hidden text makes a screen reader say
+    // "Desktop 60%, 590 sessions" rather than a bare "590".
     const legend = el(
       "ul",
       { className: "pie-legend" },
@@ -985,16 +1004,25 @@
             className: "pie-swatch",
             style: `background:${deviceColor(row.deviceType)}`,
           }),
-          el("span", { className: "pie-name" }, [deviceLabel(row.deviceType)]),
+          el(
+            "span",
+            { className: "pie-name", title: deviceLabel(row.deviceType) },
+            [deviceLabel(row.deviceType)],
+          ),
           el("span", { className: "pie-share" }, [
             percent(row.sessions, total),
           ]),
           el("span", { className: "pie-value" }, [
+            el("span", { className: "visually-hidden" }, [", "]),
             fullNumber.format(row.sessions),
+            el("span", { className: "visually-hidden" }, [
+              row.sessions === 1 ? " session" : " sessions",
+            ]),
           ]),
         ]),
       ),
     );
+    legend.setAttribute("role", "list");
     container.append(el("div", { className: "pie" }, [figure, legend]));
   }
 

@@ -526,6 +526,8 @@ button.is-loading svg {
 }
 /* Kept narrow, so each number sits next to its name instead of at the
    far edge of the card. */
+/* One grid for the whole list, each row a subgrid of it, so the share
+   and count columns line up however many digits any one count has. */
 .pie-legend {
   list-style: none;
   margin: 0;
@@ -533,12 +535,15 @@ button.is-loading svg {
   flex: 0 1 16rem;
   min-width: 0;
   font-size: 0.85rem;
-}
-.pie-legend li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: 0.65rem;
+}
+.pie-legend li {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 0.65rem;
   padding: 0.45rem 0;
 }
 .pie-legend li + li {
@@ -558,13 +563,11 @@ button.is-loading svg {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
-  min-width: 2.6em;
 }
 .pie-value {
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
   text-align: right;
-  min-width: 3em;
 }
 
 /* A line under a card's list, for what the list leaves out. */
