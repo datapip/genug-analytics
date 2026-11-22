@@ -858,6 +858,12 @@ tbody tr:hover td {
   white-space: nowrap;
   color: var(--ink-secondary);
 }
+/* Recent events in read-only mode, in place of the URL and props. */
+.withheld-cell {
+  color: var(--ink-muted);
+  font-size: 0.82rem;
+  font-style: italic;
+}
 /* Unlike .url-cell, this wraps instead of being cut off: the end of a
    validation message ("expected string, received number") says what to
    fix. A URL is cut off because its start is the important part. */
@@ -1562,6 +1568,14 @@ td.empty {
     white-space: normal;
     overflow-wrap: anywhere;
     margin-top: 0.3rem;
+  }
+  #recent-card .withheld-cell {
+    margin-top: 0.3rem;
+  }
+  /* Stacked, the columns have no headings, so the same line twice would
+     only repeat itself. */
+  #recent-card .withheld-cell + .withheld-cell {
+    display: none;
   }
   #recent-card .props-cell pre {
     white-space: pre-wrap;

@@ -20,6 +20,11 @@ how a version is cut.
 - **The cockpit's Devices card is a ring chart**, second after Top 5
   pages: each device type's share of sessions, the total in the
   middle, and a legend with each type's share and count.
+- **With `READ_ONLY=true` the cockpit lists recent events again**, with
+  each event's name and its time to the minute. The URL and props are
+  still not sent to the browser; the table says they are hidden. If your
+  privacy notice says a read-only cockpit shows no single events, update
+  it before you deploy this.
 
 ## 0.13.0 — 2026-10-18
 

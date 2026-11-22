@@ -303,9 +303,6 @@
     document.getElementById("business-context-text").readOnly = readOnly;
     document.getElementById("save-business-context").hidden = readOnly;
     document.getElementById("history-form").hidden = readOnly;
-    document.getElementById("recent-read-only-note").hidden = !readOnly;
-    document.getElementById("recent-table").hidden = readOnly;
-    document.getElementById("recent-period-note").hidden = readOnly;
   }
 
   function renderRetentionNote(retentionDays) {
@@ -1234,7 +1231,10 @@
     );
   }
 
-  function renderRecentEvents(recentEvents) {
+  // In read-only mode the server sends only the time and the event name
+  // (routes/cockpit/data.ts), so the URL and Props cells say so; empty
+  // cells would read as events that had neither.
+  function renderRecentEvents(recentEvents, readOnly) {
     const body = document.getElementById("recent-events");
     clear(body);
     if (recentEvents.length === 0) {
@@ -1254,10 +1254,23 @@
           el("td", null, [
             el("span", { className: "event-name" }, [event.event]),
           ]),
-          el("td", { className: "url-cell", title: event.url }, [event.url]),
-          el("td", { className: "props-cell" }, [
-            el("pre", null, [JSON.stringify(event.props)]),
-          ]),
+          ...(readOnly
+            ? [
+                el("td", { className: "withheld-cell" }, [
+                  "Details hidden in read-only mode",
+                ]),
+                el("td", { className: "withheld-cell" }, [
+                  "Details hidden in read-only mode",
+                ]),
+              ]
+            : [
+                el("td", { className: "url-cell", title: event.url }, [
+                  event.url,
+                ]),
+                el("td", { className: "props-cell" }, [
+                  el("pre", null, [JSON.stringify(event.props)]),
+                ]),
+              ]),
         ]),
       );
     }
@@ -2566,7 +2579,7 @@
     renderOrphanedEvents(data.orphanedEvents);
     flagOrphansInOverview(data.orphanedEvents);
     renderMcpTools(data.toolManifest);
-    renderRecentEvents(data.recentEvents);
+    renderRecentEvents(data.recentEvents, data.readOnly === true);
     renderContext(
       data.groundRules || { text: "", error: null },
       data.businessContext || { text: "", error: null },

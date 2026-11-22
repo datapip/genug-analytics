@@ -138,11 +138,19 @@ function cockpitData(
     // banner would otherwise always show a card reading "100% without
     // consent".
     consentBreakdown: getConsentBreakdown(db, period),
-    // Left out in read-only mode, like get_recent_events
-    // (rawDataToolModules in mcp/tools.ts): these are raw rows, and
-    // read-only mode is for sharing (the public demo's password is
-    // public).
-    recentEvents: readOnly ? [] : getRecentEvents(db, RECENT_EVENTS_LIMIT).rows,
+    // In read-only mode only the time, cut to the minute, and the event
+    // name: the rest of a row (url, props, referrer, session, device) is
+    // what one visitor did, and read-only mode is for sharing (the public
+    // demo's password is public). Removed here rather than hidden in the
+    // page, because anything in this response can be read in the browser.
+    // get_recent_events is left out entirely in this mode
+    // (rawDataToolModules in mcp/tools.ts).
+    recentEvents: readOnly
+      ? getRecentEvents(db, RECENT_EVENTS_LIMIT).rows.map((row) => ({
+          ts: toMinute(row.ts),
+          event: row.event,
+        }))
+      : getRecentEvents(db, RECENT_EVENTS_LIMIT).rows,
     schemaRegistry: serializeRegistry(),
     // Which event has the "_pageView" role, read on every request (it
     // changes when events are reloaded). Every page number on this page
@@ -178,6 +186,15 @@ function cockpitData(
     proseFieldMaxBytes: MAX_PROSE_FIELD_BYTES,
     history: historyForCockpit(),
   };
+}
+
+// "2026-11-22T10:15:23.456Z" becomes "2026-11-22T10:15:00.000Z". The page
+// shows "3 minutes ago" either way; the seconds would only help match a
+// row to one person's visit.
+function toMinute(ts: string): string {
+  const when = new Date(ts);
+  when.setUTCSeconds(0, 0);
+  return when.toISOString();
 }
 
 // The file's text as the owner edits it, not the "## Ground rules"

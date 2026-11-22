@@ -2180,19 +2180,25 @@ test("READ_ONLY=true unregisters the delete tool and closes every cockpit write"
   });
   assert.equal(collected.status, 204);
 
-  // The stored row is counted but not listed: the recent-events list is
-  // the same raw data as get_recent_events, and anyone with the demo
-  // link can see the page.
+  // The stored row is counted, and listed with its time (cut to the
+  // minute) and event name only: the rest is the same raw data as
+  // get_recent_events, and anyone with the demo link can see the page.
+  // Checked on the keys, so a field added to the row later is not
+  // passed through without a decision.
   const after = (await (
     await fetch(`${base}/cockpit/data?range=24h`, {
       headers: { cookie: auth },
     })
   ).json()) as {
-    recentEvents: unknown[];
+    recentEvents: Record<string, unknown>[];
     trafficSummary: { visitors: number };
   };
   assert.equal(after.trafficSummary.visitors, 1);
-  assert.deepEqual(after.recentEvents, []);
+  assert.equal(after.recentEvents.length, 1);
+  const [recentRow] = after.recentEvents;
+  assert.deepEqual(Object.keys(recentRow).sort(), ["event", "ts"]);
+  assert.equal(recentRow.event, "page_view");
+  assert.match(String(recentRow.ts), /T\d\d:\d\d:00\.000Z$/);
 
   // In this mode the data is cached briefly, so many viewers reloading
   // don't each run the queries. So a second event within that time

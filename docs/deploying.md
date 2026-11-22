@@ -273,9 +273,14 @@ proxy's country. Outside Docker, fetch the table with
 one; the server refuses to start with the lookup on and no table.
 
 **`READ_ONLY=true`** removes `delete_visitor_data`, `add_history_note`
-and `get_recent_events`. The cockpit refuses every edit and leaves out
-its list of recent events, for the same reason as that last tool: those
-are raw rows, not totals. Collection continues. Use it for a demo or any deployment whose key is public;
+and `get_recent_events`. The cockpit refuses every edit, and its list
+of recent events shows only each event's name and its time to the
+minute, for the same reason as that last tool: the URL, props and the
+rest of a row are raw data, not totals. They are left out of what the
+server sends, not hidden in the page. So on a quiet site, an event
+whose name alone says what one person did (`contact_form_submitted`)
+is public with its minute; leave such events out of a read-only
+deployment. Collection continues. Use it for a demo or any deployment whose key is public;
 the context files are then public too.
 
 ## Signing in to the cockpit

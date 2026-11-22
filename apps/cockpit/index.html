@@ -351,17 +351,6 @@
               >Latest 5 overall — not filtered by the selected period</span
             >
           </div>
-          <!-- The server sends no rows in read-only mode
-               (routes/cockpit.ts), so without this the table would wrongly
-               say "No events recorded yet". -->
-          <div class="card-body" id="recent-read-only-note" hidden>
-            <p class="schema-reload-note is-note">
-              Read-only: single events are not listed here, because each one
-              shows what one visitor did rather than a total, and read-only mode
-              is meant for sharing. Every count on this page still includes
-              them.
-            </p>
-          </div>
           <div class="table-wrap" id="recent-table">
             <table>
               <thead>
