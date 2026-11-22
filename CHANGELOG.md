@@ -7,6 +7,20 @@ While the version starts with `0.`, breaking changes are expected and
 are marked **Breaking**. See [docs/releasing.md](docs/releasing.md) for
 how a version is cut.
 
+## Unreleased
+
+- **The cockpit shows a Top 5 countries card** when `COUNTRY_LOOKUP=true`:
+  the top five countries by sessions, the same numbers
+  `get_top_countries` returns. Sessions stored before the lookup was
+  turned on are counted on a separate line, not as a country. With the
+  lookup off the card isn't shown, and the page looks as before.
+- **The cockpit's top pages and top referrers cards are titled "Top 5
+  pages" and "Top 5 referrers"**, so the titles say the lists are cut
+  off.
+- **The cockpit's Devices card is a ring chart**, second after Top 5
+  pages: each device type's share of sessions, the total in the
+  middle, and a legend with each type's share and count.
+
 ## 0.13.0 — 2026-10-18
 
 **Breaking**

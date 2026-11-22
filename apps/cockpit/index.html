@@ -296,27 +296,43 @@
           </div>
         </section>
 
-        <div class="grid-3">
+        <!-- grid-3, or grid-2 once the countries card is shown, so four
+             cards sit two by two instead of leaving one alone on a row.
+             The "5" in the titles is the row limit in
+             server/routes/cockpit/data.ts; change both together. -->
+        <div class="grid-3" id="breakdowns">
           <section class="card">
             <div class="card-head">
-              <h3 class="card-title">Top pages</h3>
+              <h3 class="card-title">Top 5 pages</h3>
               <span class="card-note">by page views</span>
             </div>
             <div class="card-body" id="top-pages"></div>
           </section>
-          <section class="card">
-            <div class="card-head">
-              <h3 class="card-title">Top referrers</h3>
-              <span class="card-note">by sessions</span>
-            </div>
-            <div class="card-body" id="top-referrers"></div>
-          </section>
-          <section class="card">
+          <section class="card card-fill">
             <div class="card-head">
               <h3 class="card-title">Devices</h3>
               <span class="card-note">by sessions</span>
             </div>
             <div class="card-body" id="device-breakdown"></div>
+          </section>
+          <section class="card">
+            <div class="card-head">
+              <h3 class="card-title">Top 5 referrers</h3>
+              <span class="card-note">by sessions</span>
+            </div>
+            <div class="card-body" id="top-referrers"></div>
+          </section>
+          <!-- Only with COUNTRY_LOOKUP=true; without it there is nothing
+               to show, and an empty card would read as "no traffic". -->
+          <section class="card" id="countries-card" hidden>
+            <div class="card-head">
+              <h3 class="card-title">Top 5 countries</h3>
+              <span class="card-note">by sessions</span>
+            </div>
+            <div class="card-body">
+              <div id="top-countries"></div>
+              <p class="card-foot" id="countries-foot" hidden></p>
+            </div>
           </section>
         </div>
       </div>

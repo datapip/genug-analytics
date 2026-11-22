@@ -28,6 +28,15 @@
   --critical-soft: #fdecec;
   --series-sessions: #4f46e5;
   --series-events: #0d9488;
+  /* One colour per device type, fixed to the type rather than its rank,
+     so a type keeps its colour when the order changes. Checked for
+     colour-blind separation on --surface in each theme; aqua and
+     yellow are under 3:1 on light, which is why the legend beside the
+     chart always names each slice. */
+  --device-desktop: #2a78d6;
+  --device-mobile: #eb6834;
+  --device-tablet: #1baf7a;
+  --device-other: #eda100;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -54,6 +63,10 @@
     --critical-soft: rgba(248, 113, 113, 0.15);
     --series-sessions: #8b85f5;
     --series-events: #2dd4bf;
+    --device-desktop: #3987e5;
+    --device-mobile: #d95926;
+    --device-tablet: #199e70;
+    --device-other: #c98500;
   }
 }
 :root[data-theme="dark"] {
@@ -78,6 +91,10 @@
   --critical-soft: rgba(248, 113, 113, 0.15);
   --series-sessions: #8b85f5;
   --series-events: #2dd4bf;
+  --device-desktop: #3987e5;
+  --device-mobile: #d95926;
+  --device-tablet: #199e70;
+  --device-other: #c98500;
 }
 
 /* Invisible, but read by screen readers and found by text search. Used
@@ -420,10 +437,141 @@ button.is-loading svg {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1rem;
 }
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
 @media (max-width: 980px) {
-  .grid-3 {
+  .grid-3,
+  .grid-2 {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+/* ---------- devices pie ---------- */
+
+/* The grid stretches this card to the height of its row, and the
+   chart is centred in that height rather than left at the top. The
+   margin, not the body, does the centring, so an empty-period note
+   still sits top-left like every other card's. */
+.card-fill {
+  display: flex;
+  flex-direction: column;
+}
+.card-fill > .card-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* Ring and legend side by side as one centred group; the legend wraps
+   under the ring when the card is too narrow for both. */
+.pie {
+  margin-block: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem 2.5rem;
+}
+.pie-figure {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  flex: none;
+}
+/* Where the card is too narrow for ring and legend side by side, the
+   legend goes under the ring, and a smaller ring keeps the card from
+   growing taller than the list beside it. */
+.card-fill > .card-body {
+  container-type: inline-size;
+}
+@container (max-width: 460px) {
+  .pie-figure {
+    width: 132px;
+    height: 132px;
+  }
+  .pie-total-value {
+    font-size: 1.25rem;
+  }
+}
+.pie-ring {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pie-seg {
+  fill: none;
+  stroke-width: 13;
+}
+/* The total in the ring's hole: the whole the slices are shares of. */
+.pie-total {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.pie-total-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.pie-total-label {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+/* Kept narrow, so each number sits next to its name instead of at the
+   far edge of the card. */
+.pie-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 0 1 16rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.pie-legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0;
+}
+.pie-legend li + li {
+  border-top: 1px solid var(--border);
+}
+.pie-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.pie-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pie-share {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 2.6em;
+}
+.pie-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  text-align: right;
+  min-width: 3em;
+}
+
+/* A line under a card's list, for what the list leaves out. */
+.card-foot {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  margin: 0.6rem 0 0;
 }
 
 /* ---------- stat strip ---------- */

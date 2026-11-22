@@ -27,6 +27,9 @@ export interface CockpitRouterDeps {
   cockpitPassword: string;
   // undefined keeps events forever; shown in the page's footnote.
   retentionDays: number | undefined;
+  // COUNTRY_LOOKUP. When off, the page leaves out the countries card
+  // rather than showing an empty one that reads as "no traffic".
+  countryLookup: boolean;
 }
 
 export function createCockpitRouter(deps: CockpitRouterDeps): Router {

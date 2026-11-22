@@ -20,6 +20,7 @@ import { getStoredEventCounts } from "../../lib/events.js";
 import {
   getDeviceTypeBreakdown,
   getConsentBreakdown,
+  getTopCountries,
 } from "../../lib/audience.js";
 import { getRecentEvents } from "../../lib/recentEvents.js";
 import { getLastEventAt } from "../../lib/collectionHealth.js";
@@ -45,8 +46,11 @@ import type { CockpitRouterDeps } from "../cockpit.js";
 // GET /cockpit/data: everything the page shows, in one response.
 
 const RECENT_EVENTS_LIMIT = 5;
+// These three are in the cards' titles ("Top 5 pages", in
+// apps/cockpit/index.html), so change the title with the number.
 const TOP_PAGES_LIMIT = 5;
 const TOP_REFERRERS_LIMIT = 5;
+const TOP_COUNTRIES_LIMIT = 5;
 const DEVICE_BREAKDOWN_LIMIT = 6;
 const REJECTED_EVENTS_LIMIT = 5;
 
@@ -59,7 +63,14 @@ const REJECTED_EVENTS_LIMIT = 5;
 const READ_ONLY_DATA_CACHE_MS = 30 * 1000;
 
 function cockpitData(
-  { db, readOnly, timezone, siteHosts, retentionDays }: CockpitRouterDeps,
+  {
+    db,
+    readOnly,
+    timezone,
+    siteHosts,
+    retentionDays,
+    countryLookup,
+  }: CockpitRouterDeps,
   period: ReturnType<typeof windowPeriod>,
   now: Date,
 ) {
@@ -116,6 +127,13 @@ function cockpitData(
     // get_device_breakdown.
     deviceBreakdown: getDeviceTypeBreakdown(db, period, DEVICE_BREAKDOWN_LIMIT)
       .items,
+    // null when COUNTRY_LOOKUP is off, so the page can leave the card
+    // out instead of showing "no traffic". notLookedUp is kept: sessions
+    // stored before the lookup was turned on are not in items, and
+    // without it a period made only of those would also read as empty.
+    topCountries: countryLookup
+      ? getTopCountries(db, period, TOP_COUNTRIES_LIMIT)
+      : null,
     // Shown as one line, not a stat card: a site without a consent
     // banner would otherwise always show a card reading "100% without
     // consent".

@@ -1687,6 +1687,7 @@ test("answers /cockpit/data on a database with nothing in it", async (t) => {
     "topPages",
     "topReferrers",
     "deviceBreakdown",
+    "topCountries",
     "recentEvents",
     "schemaRegistry",
     "schemaErrors",
@@ -1707,6 +1708,9 @@ test("answers /cockpit/data on a database with nothing in it", async (t) => {
   // null, not missing: the page reads a missing value as "no events
   // stored".
   assert.equal(data.lastEventAt, null);
+  // null, not an empty list, while COUNTRY_LOOKUP is off: the page
+  // leaves the card out instead of showing it empty as "no traffic".
+  assert.equal(data.topCountries, null);
 
   // A `days` parameter gets an error, not 7-day numbers. 400, not 401,
   // because cockpitFetch treats 401 as "session ran out".

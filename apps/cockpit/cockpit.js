@@ -787,7 +787,7 @@
 
   /* ---------- ranked bar lists ---------- */
 
-  // Used by top pages, top referrers and devices: a label, an optional
+  // Used by top pages, top referrers and countries: a label, an optional
   // second line, and a count shown as a number and as a bar.
   function renderBarList(containerId, rows, getLabel, getValue, options) {
     const { getSubLabel } = options || {};
@@ -867,13 +867,214 @@
     other: "Other / unrecognised",
   };
 
+  // A ring of four device types and a legend giving each one's name,
+  // sessions and share. The legend is what is read: the ring shows the
+  // split at a glance and is hidden from screen readers, and on the
+  // light theme two of its colours are too faint to stand alone.
+  // Colours follow the type (--device-*), never its rank.
+  //
+  // Each slice is its own arc path, with both ends computed here. Not
+  // one dashed circle per slice: browsers draw a circle as several
+  // joined arcs, and a dash ending exactly on a join (any slice of
+  // exactly 50%) renders with a visible kink.
+  const PIE_GAP = 0.8; // in percent of the ring, between slices
+  const PIE_RADIUS = 43;
+
+  // A point on the ring, `pct` percent of the way round clockwise from
+  // the top.
+  function ringPoint(pct) {
+    const angle = (pct / 100) * 2 * Math.PI - Math.PI / 2;
+    return [
+      50 + PIE_RADIUS * Math.cos(angle),
+      50 + PIE_RADIUS * Math.sin(angle),
+    ];
+  }
+
+  function arcPath(from, to) {
+    const [x1, y1] = ringPoint(from);
+    const [x2, y2] = ringPoint(to);
+    const large = to - from > 50 ? 1 : 0;
+    return (
+      `M ${x1.toFixed(3)} ${y1.toFixed(3)} ` +
+      `A ${PIE_RADIUS} ${PIE_RADIUS} 0 ${large} 1 ` +
+      `${x2.toFixed(3)} ${y2.toFixed(3)}`
+    );
+  }
+
+  function deviceLabel(type) {
+    return DEVICE_TYPE_LABELS[type] || type;
+  }
+
+  function deviceColor(type) {
+    return `var(--device-${type in DEVICE_TYPE_LABELS ? type : "other"})`;
+  }
+
+  function percent(part, whole) {
+    const share = (part / whole) * 100;
+    return share > 0 && share < 1 ? "<1%" : `${Math.round(share)}%`;
+  }
+
   function renderDeviceBreakdown(devices) {
+    const container = document.getElementById("device-breakdown");
+    clear(container);
+    if (devices.length === 0) {
+      container.append(emptyPeriodNote());
+      return;
+    }
+    const total = devices.reduce((sum, row) => sum + row.sessions, 0);
+    const segments = [];
+    let start = 0;
+    for (const row of devices) {
+      const share = (row.sessions / total) * 100;
+      const title = svgEl("title", {}, [
+        `${deviceLabel(row.deviceType)}: ` +
+          `${fullNumber.format(row.sessions)} sessions ` +
+          `(${percent(row.sessions, total)})`,
+      ]);
+      const stroke = deviceColor(row.deviceType);
+      if (devices.length === 1) {
+        // An arc can't start and end on the same point, so a single
+        // device type is a plain circle, with no gap to leave.
+        segments.push(
+          svgEl(
+            "circle",
+            { class: "pie-seg", cx: 50, cy: 50, r: PIE_RADIUS, stroke },
+            [title],
+          ),
+        );
+      } else {
+        // Half the gap off each end, and never shorter than a sliver, so
+        // a type with very few sessions still shows.
+        const from = start + PIE_GAP / 2;
+        const to = Math.max(start + share - PIE_GAP / 2, from + 0.3);
+        segments.push(
+          svgEl("path", { class: "pie-seg", d: arcPath(from, to), stroke }, [
+            title,
+          ]),
+        );
+      }
+      start += share;
+    }
+    const ring = svgEl(
+      "svg",
+      { class: "pie-ring", viewBox: "0 0 100 100", "aria-hidden": "true" },
+      segments,
+    );
+    // Every session has exactly one device type, so the rows add up to
+    // the period's sessions.
+    const figure = el("div", { className: "pie-figure" }, [
+      ring,
+      el("div", { className: "pie-total" }, [
+        // Exact while it fits the hole; "1K" would hide the 7 in 1,007.
+        el("span", { className: "pie-total-value" }, [
+          (total < 100000 ? fullNumber : compactNumber).format(total),
+        ]),
+        el("span", { className: "pie-total-label" }, [
+          total === 1 ? "session" : "sessions",
+        ]),
+      ]),
+    ]);
+    // Share first, since that is what the ring shows; the count after
+    // it, quieter, for anyone who wants the number.
+    const legend = el(
+      "ul",
+      { className: "pie-legend" },
+      devices.map((row) =>
+        el("li", null, [
+          el("span", {
+            className: "pie-swatch",
+            style: `background:${deviceColor(row.deviceType)}`,
+          }),
+          el("span", { className: "pie-name" }, [deviceLabel(row.deviceType)]),
+          el("span", { className: "pie-share" }, [
+            percent(row.sessions, total),
+          ]),
+          el("span", { className: "pie-value" }, [
+            fullNumber.format(row.sessions),
+          ]),
+        ]),
+      ),
+    );
+    container.append(el("div", { className: "pie" }, [figure, legend]));
+  }
+
+  // English country names from the browser's own data, in English like
+  // the rest of the page. Older browsers without it show the code.
+  const regionNames =
+    typeof Intl.DisplayNames === "function"
+      ? new Intl.DisplayNames(["en"], { type: "region" })
+      : null;
+
+  function countryLabel(code) {
+    // "ZZ": the lookup ran and the address matched no country
+    // (lib/country.ts). Intl would call it "Unknown Region".
+    if (code === "ZZ") return "Unknown country";
+    try {
+      return (regionNames && regionNames.of(code)) || code;
+    } catch {
+      return code;
+    }
+  }
+
+  // topCountries is null when COUNTRY_LOOKUP is off: the card is left
+  // out then, rather than shown empty. Sessions stored before the
+  // lookup was turned on are not in the list; they get their own line,
+  // so a period made only of them doesn't read as "no traffic".
+  function renderTopCountries(topCountries) {
+    const card = document.getElementById("countries-card");
+    const grid = document.getElementById("breakdowns");
+    const shown = topCountries != null;
+    card.hidden = !shown;
+    grid.classList.toggle("grid-2", shown);
+    grid.classList.toggle("grid-3", !shown);
+    if (!shown) return;
+
+    const { items, groups, total, notLookedUp } = topCountries;
+    const note = document.getElementById("countries-foot");
+    if (items.length === 0 && notLookedUp > 0) {
+      const container = document.getElementById("top-countries");
+      clear(container);
+      container.append(
+        el("p", { className: "empty" }, [
+          `None of the ${sessionCount(notLookedUp)} in this period has a ` +
+            "country. All were stored before the country lookup was " +
+            "turned on.",
+        ]),
+      );
+      note.hidden = true;
+      return;
+    }
     renderBarList(
-      "device-breakdown",
-      devices,
-      (row) => DEVICE_TYPE_LABELS[row.deviceType] || row.deviceType,
+      "top-countries",
+      items,
+      (row) => countryLabel(row.country),
       (row) => row.sessions,
     );
+    // The card's own lines account for every session in the period, so
+    // a reader adding them up finds no gap: the countries cut off by the
+    // limit, then the sessions with no lookup.
+    const lines = [];
+    const cut = groups - items.length;
+    if (cut > 0) {
+      const shown = items.reduce((sum, row) => sum + row.sessions, 0);
+      lines.push(
+        `Plus ${sessionCount(total - shown)} from ` +
+          `${fullNumber.format(cut)} other ` +
+          (cut === 1 ? "country." : "countries."),
+      );
+    }
+    if (notLookedUp > 0) {
+      lines.push(
+        `Not counted: ${sessionCount(notLookedUp)} stored before the ` +
+          "country lookup was turned on.",
+      );
+    }
+    note.hidden = lines.length === 0;
+    note.textContent = lines.join(" ");
+  }
+
+  function sessionCount(n) {
+    return `${fullNumber.format(n)} ${n === 1 ? "session" : "sessions"}`;
   }
 
   /* ---------- reference sections ---------- */
@@ -2325,6 +2526,7 @@
     renderTopPages(data.topPages, data.siteHosts);
     renderTopReferrers(data.topReferrers);
     renderDeviceBreakdown(data.deviceBreakdown);
+    renderTopCountries(data.topCountries);
     schemaEditable = data.schemaEditable === true;
     storedEventCounts = data.storedEventCounts || {};
     pageViewEventType = data.pageViewEventType || null;

@@ -170,6 +170,7 @@ function mountCockpit(
       siteHosts: config.siteHosts,
       cockpitPassword: config.cockpitPassword,
       retentionDays: config.retentionDays,
+      countryLookup: config.countryLookup,
     }),
   );
 
