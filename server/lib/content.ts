@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import type { Period } from "./period.js";
-import { bareHost, parseUrl } from "./url.js";
+import { bareHost, isSelfReferral, parseUrl, queryParam } from "./url.js";
 import {
   rank,
   rankSessionsBy,
@@ -8,7 +8,8 @@ import {
   roundTo,
   type Ranked,
 } from "./aggregate.js";
-import { NO_SEGMENT, queryParam, type SegmentClause } from "./segment.js";
+import { NO_SEGMENT, type SegmentClause } from "./segment.js";
+import { CHANNELS, classifyEntry, type Channel } from "./channels.js";
 import { IN_SESSION_STARTED_IN_PERIOD } from "./sessionScope.js";
 
 // Queries about pages and where visitors came from. They all count the
@@ -127,13 +128,6 @@ export interface TopReferrer {
   sessions: number;
 }
 
-// A link from example.com to www.example.com (or back) is the visitor
-// moving within the site, not a traffic source. See bareHost in
-// lib/url.ts for why only `www` is removed.
-function isSelfReferral(referrerHost: string, ownHost: string): boolean {
-  return bareHost(referrerHost) === bareHost(ownHost);
-}
-
 // Counts sessions by the referrer of their first page view, grouped by
 // hostname rather than full URL; otherwise Google Search would be one row
 // per search-results URL.
@@ -176,6 +170,39 @@ export function getTopReferrers(
     (row) => row.sessions,
     limit,
   );
+}
+
+export interface TrafficChannels {
+  channels: { channel: Channel; sessions: number }[];
+  totalSessions: number;
+}
+
+// Counts sessions by channel (lib/channels.ts), from the same first page
+// views as getTopReferrers, so the two agree on which sessions there are
+// and their totals match. Every channel is returned, zero-filled and in
+// a fixed order: the set is small, so there is nothing to cut, and a
+// missing row would leave the agent guessing whether it means zero.
+export function getTrafficChannels(
+  db: Database.Database,
+  period: Period,
+  pageViewEvent: string,
+  segment: SegmentClause = NO_SEGMENT,
+): TrafficChannels {
+  const sessions = new Map<Channel, number>(CHANNELS.map((c) => [c, 0]));
+  let totalSessions = 0;
+  for (const row of entryPageViews(db, period, pageViewEvent, segment)) {
+    const channel = classifyEntry(row);
+    if (channel === null) continue; // a self-referral
+    sessions.set(channel, sessions.get(channel)! + 1);
+    totalSessions += 1;
+  }
+  return {
+    channels: CHANNELS.map((channel) => ({
+      channel,
+      sessions: sessions.get(channel)!,
+    })),
+    totalSessions,
+  };
 }
 
 export interface EntryParamValue {

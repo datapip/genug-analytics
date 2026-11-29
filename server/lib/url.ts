@@ -190,3 +190,22 @@ export function bareHost(host: string): string {
 export function siteHost(rawUrl: string): string {
   return bareHost(parseUrl(rawUrl).host);
 }
+
+// A link from example.com to www.example.com (or back) is the visitor
+// moving within the site, not a traffic source. See bareHost for why
+// only `www` is removed.
+export function isSelfReferral(referrerHost: string, ownHost: string): boolean {
+  return bareHost(referrerHost) === bareHost(ownHost);
+}
+
+// The value of one query parameter on a stored URL, matching the name
+// ignoring case. The kept-parameter list ignores case but stores the URL
+// as it was, so a link tagged UTM_Campaign is stored that way and must
+// still match utm_campaign.
+export function queryParam(url: string, name: string): string | null {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of new URLSearchParams(parseUrl(url).params)) {
+    if (key.toLowerCase() === wanted) return value;
+  }
+  return null;
+}

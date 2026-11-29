@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import type { Period } from "./period.js";
-import { bareHost, parseUrl, siteHost } from "./url.js";
+import { bareHost, parseUrl, queryParam, siteHost } from "./url.js";
 import { IN_SESSION_STARTED_IN_PERIOD } from "./sessionScope.js";
 
 // A segment is a set of sessions, described by conditions that must all
@@ -277,16 +277,4 @@ function matchesEntry(
     case "entryParam":
       return queryParam(entry.url, condition.name) === condition.value;
   }
-}
-
-// The value of one query parameter on a stored URL, matching the name
-// ignoring case. The kept-parameter list ignores case but stores the URL
-// as it was, so a link tagged UTM_Campaign is stored that way and must
-// still match utm_campaign.
-export function queryParam(url: string, name: string): string | null {
-  const wanted = name.toLowerCase();
-  for (const [key, value] of new URLSearchParams(parseUrl(url).params)) {
-    if (key.toLowerCase() === wanted) return value;
-  }
-  return null;
 }

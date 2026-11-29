@@ -10,7 +10,9 @@ import {
   getTopPages,
   getTopReferrers,
   getTopEntryParams,
+  getTrafficChannels,
 } from "./content.js";
+import { buildSegment } from "./segment.js";
 
 function setupDb() {
   const db = new Database(":memory:");
@@ -804,5 +806,186 @@ test("getTopEntryParams ranks sessions by one entry-page query parameter", () =>
   assert.deepEqual(
     getTopEntryParams(db, "utm_source", PERIOD, 10, "page_view").items,
     [{ value: "news", sessions: 1 }],
+  );
+});
+
+function entryView(
+  sessionId: string,
+  url: string,
+  referrer: string,
+  ts = "2026-01-01T10:00:00.000Z",
+) {
+  return {
+    event: "page_view",
+    visitorId: `v-${sessionId}`,
+    sessionId,
+    ts,
+    url,
+    referrer,
+    props: {},
+  };
+}
+
+test("getTrafficChannels counts each session once, by its first page view", () => {
+  const db = setupDb();
+  // Later page views of the same session don't count again, whatever
+  // their referrer. Stored first, so the query has to pick the earliest
+  // row rather than the first one stored.
+  insertEvent(
+    db,
+    entryView(
+      "s1",
+      "https://example.com/pricing",
+      "https://chatgpt.com/",
+      "2026-01-01T10:05:00.000Z",
+    ),
+  );
+  insertEvent(
+    db,
+    entryView("s1", "https://example.com/", "https://www.google.de/"),
+  );
+  insertEvent(
+    db,
+    entryView("s2", "https://example.com/", "https://gemini.google.com/"),
+  );
+  insertEvent(
+    db,
+    entryView("s3", "https://example.com/?utm_source=chatgpt.com", ""),
+  );
+  insertEvent(
+    db,
+    entryView(
+      "s4",
+      "https://example.com/?utm_medium=email",
+      "https://www.google.com/",
+    ),
+  );
+  insertEvent(db, entryView("s5", "https://example.com/", "https://t.co/x"));
+  insertEvent(db, entryView("s6", "https://example.com/", ""));
+  insertEvent(
+    db,
+    entryView("s7", "https://example.com/", "https://some-blog.example.org/"),
+  );
+  // A self-referral is left out, not counted as other.
+  insertEvent(
+    db,
+    entryView("s8", "https://example.com/", "https://www.example.com/blog"),
+  );
+
+  assert.deepEqual(getTrafficChannels(db, PERIOD, "page_view"), {
+    channels: [
+      { channel: "direct", sessions: 1 },
+      { channel: "search", sessions: 1 },
+      { channel: "social", sessions: 1 },
+      { channel: "ai_assistant", sessions: 2 },
+      { channel: "email", sessions: 1 },
+      { channel: "other", sessions: 1 },
+    ],
+    totalSessions: 7,
+  });
+});
+
+test("getTrafficChannels returns every channel even when only one has traffic", () => {
+  const db = setupDb();
+  insertEvent(db, entryView("s1", "https://example.com/", ""));
+
+  const { channels, totalSessions } = getTrafficChannels(
+    db,
+    PERIOD,
+    "page_view",
+  );
+  assert.deepEqual(channels, [
+    { channel: "direct", sessions: 1 },
+    { channel: "search", sessions: 0 },
+    { channel: "social", sessions: 0 },
+    { channel: "ai_assistant", sessions: 0 },
+    { channel: "email", sessions: 0 },
+    { channel: "other", sessions: 0 },
+  ]);
+  assert.equal(totalSessions, 1);
+});
+
+test("getTrafficChannels counts sessions that started in the period, as getTopReferrers does", () => {
+  const db = setupDb();
+  insertEvent(
+    db,
+    entryView("s1", "https://example.com/", "https://www.google.de/"),
+  );
+  insertEvent(db, entryView("s2", "https://example.com/", ""));
+  insertEvent(
+    db,
+    entryView("s3", "https://example.com/", "https://example.com/a"),
+  );
+  insertEvent(
+    db,
+    entryView("s4", "https://example.com/", "https://unknown.example.net/"),
+  );
+  // Started the day before and still going in the period: it belongs to
+  // the earlier period, so neither query counts it.
+  for (const ts of ["2025-12-31T23:50:00.000Z", "2026-01-01T00:05:00.000Z"]) {
+    insertEvent(
+      db,
+      entryView("s5", "https://example.com/", "https://www.bing.com/", ts),
+    );
+  }
+  // Started just before the end and still going after it: counted once,
+  // by its entry referrer.
+  insertEvent(
+    db,
+    entryView(
+      "s6",
+      "https://example.com/",
+      "https://t.co/x",
+      "2026-01-01T23:55:00.000Z",
+    ),
+  );
+  insertEvent(
+    db,
+    entryView(
+      "s6",
+      "https://example.com/next",
+      "https://chatgpt.com/",
+      "2026-01-02T00:10:00.000Z",
+    ),
+  );
+
+  const channels = getTrafficChannels(db, PERIOD, "page_view");
+  assert.equal(channels.totalSessions, 4); // s1, s2, s4, s6
+  assert.deepEqual(
+    channels.channels.map((c) => c.sessions),
+    [1, 1, 1, 0, 0, 1], // direct, search, social, ai, email, other
+  );
+  assert.equal(
+    channels.totalSessions,
+    getTopReferrers(db, PERIOD, 10, "page_view").total,
+  );
+});
+
+test("getTrafficChannels applies the segment", () => {
+  const db = setupDb();
+  insertEvent(db, {
+    ...entryView("s1", "https://example.com/", "https://www.google.com/"),
+    deviceType: "mobile",
+  });
+  insertEvent(db, {
+    ...entryView("s2", "https://example.com/", "https://chatgpt.com/"),
+    deviceType: "desktop",
+  });
+  const mobile = buildSegment(
+    db,
+    [{ kind: "deviceType", value: "mobile" }],
+    PERIOD,
+    "page_view",
+  );
+
+  const result = getTrafficChannels(db, PERIOD, "page_view", mobile);
+  assert.equal(result.totalSessions, 1);
+  assert.equal(
+    result.channels.find((c) => c.channel === "search")?.sessions,
+    1,
+  );
+  assert.equal(
+    result.channels.find((c) => c.channel === "ai_assistant")?.sessions,
+    0,
   );
 });

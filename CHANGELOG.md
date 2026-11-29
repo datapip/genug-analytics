@@ -9,6 +9,15 @@ how a version is cut.
 
 ## Unreleased
 
+- **New MCP tool `get_traffic_channels`**: sessions by kind of source
+  (direct, search, social, AI assistant, email, other), always all six,
+  with a total. The agent can now answer "how much of my traffic comes
+  from AI assistants or search" without adding up the top referrers and
+  missing the long tail. The host list is built in and updated with
+  releases. Each update also applies to past data, because the channel
+  is worked out when read and never stored. Traffic from AI assistants
+  is a lower bound: apps that send no referrer show up as direct.
+
 - **The cockpit shows a Top 5 countries card** when `COUNTRY_LOOKUP=true`:
   the top five countries by sessions, the same numbers
   `get_top_countries` returns. Sessions stored before the lookup was

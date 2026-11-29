@@ -5723,3 +5723,63 @@ User-Agent.
 missing `Accept-Language` is too weak a signal on its own. Scoring
 sessions by behaviour costs far more than sites this size need. The
 bot count is still one number, not split by which check fired.
+
+### Traffic channels
+
+"How much of my traffic comes from AI assistants?" had no correct
+answer. `get_top_referrers` returns the top N hosts, so any share the
+agent works out from it leaves the long tail out, and nothing says so.
+`get_traffic_channels` sorts every session that started in the period
+into one of six fixed channels: `direct`, `search`, `social`,
+`ai_assistant`, `email`, `other`. They are always all returned, in that
+order, so a missing row never has to be read as zero.
+
+**The list is code, in `lib/channels.ts`.** No JSON file and no seeding.
+A seeded copy would freeze on install day, and the AI-assistant hosts
+are the part that changes fastest. Updates arrive with releases.
+
+**The channel is worked out on read, never stored.** It comes from the
+stored `referrer` and the entry URL's `utm_*` parameters. The envelope
+stays as it is, and a list update applies to past sessions too, so no
+row is ever left under an old classification.
+
+**The rules run in a fixed order**, on the session's first page view,
+and the first that applies wins: an email `utm_medium` (`email`,
+`e-mail`, `newsletter`), then a known `utm_source` host (ChatGPT adds
+`utm_source=chatgpt.com`), then a known referrer host, then direct (no
+referrer and no `utm_source`), then `other`. The tag goes before the
+referrer because it says more: a newsletter click from webmail can
+arrive with a search engine's redirect as its referrer. Self-referrals
+are dropped before any rule, as `getTopReferrers` drops them. The two
+queries read the same first page views, so their totals match.
+
+**Host matching is by suffix, longest first.** An entry matches the
+host and any subdomain, and the most specific entry wins, so
+`gemini.google.com` is an AI assistant while `google.com` is search. A
+`brand.*` entry covers search engines on country domains: the brand
+followed by one top-level domain, or one behind `co.` or `com.`
+(`google.co.uk`, `google.com.br`). A public suffix list would be exact,
+but it would be a dependency for a handful of search engines. Only
+hosts we are sure about are listed: `other` is an honest fallback,
+while a wrong entry misfiles sessions with no trace.
+
+**AI-assistant traffic is a lower bound.** Assistant apps and some
+assistants send no referrer and no tag, so part of their traffic lands
+in `direct`, where nothing can tell it apart. The tool description says
+so. Without that sentence the number is plausible while wrong.
+
+**Rules 1 and 2 need the tags to be stored.** `KEPT_QUERY_PARAMS`
+replaces the default list, so a deployment that sets it to add one
+click id drops `utm_medium` and `utm_source` without meaning to. The
+sessions those rules would have caught then go by their referrer, with
+no error. `droppedChannelTags` notices this at startup, and the tool's
+description then tells the agent which tag is missing and to say so.
+
+`isSelfReferral` and `queryParam` moved to `lib/url.ts`. The segment's
+coming `channel` condition calls `classifyEntry` from `segment.ts`, and
+`channels.ts` importing from `segment.ts` would have made a cycle.
+
+**Not done.** A setting to add hosts. If someone asks, it would be a
+`KEPT_QUERY_PARAMS`-style variable read in `loadConfig`, added on top
+of the built-ins, never replacing them. Also not done: a cockpit card,
+and a `paid` channel.

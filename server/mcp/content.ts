@@ -3,12 +3,14 @@ import { pageViewEventType } from "@genug/schema-registry";
 import {
   getTopPages,
   getTopReferrers,
+  getTrafficChannels,
   getTopEntryParams,
   getEntryPages,
   getExitPages,
   getBouncePages,
 } from "../lib/content.js";
 import { isKeptQueryParam, describeKeptQueryParams } from "../lib/url.js";
+import { droppedChannelTags } from "../lib/channels.js";
 import {
   periodInput,
   segmentInput,
@@ -127,6 +129,26 @@ export const registerContentTools: ToolRegistrar = (
       return withSegment(db, segment, { from, to }, (clause) =>
         jsonContent(
           getTopReferrers(db, { from, to }, limit, pageViewEventType, clause),
+        ),
+      );
+    },
+  );
+
+  // Empty on a deployment that keeps both tags, which is the default.
+  const dropped = droppedChannelTags();
+  const droppedTagsNote = dropped.length
+    ? ` THIS DEPLOYMENT DOES NOT STORE ${dropped.join(" OR ")} (its KEPT_QUERY_PARAMS leaves ${dropped.length === 1 ? "it" : "them"} out), so the rules that read ${dropped.length === 1 ? "it" : "them"} never apply: every session is classified by its referrer alone, so a tagged newsletter link with no referrer counts as direct, and so does a tagged ChatGPT link with none. Say this when reporting email or ai_assistant numbers.`
+    : "";
+  server.registerTool(
+    "get_traffic_channels",
+    {
+      description: `Get how many sessions came from each kind of source — direct, search, social, ai_assistant, email, other — for a given time period. Always all six, zero-filled, in that order, with totalSessions; use this rather than adding up get_top_referrers, which returns only the top hosts and drops the long tail from any share computed from it. Counted in SESSIONS: each visit is attributed once, to the source of the page view that started it. Only sessions that STARTED in the period count, so on a short period totalSessions is below get_traffic_summary's session count (the same gap get_top_referrers has, whose total this matches). Self-referrals are left out, as there. The channel is decided by the first of these rules that applies: (1) utm_medium is email, e-mail or newsletter → email, even with no referrer or a search referrer; (2) utm_source is a known host (ChatGPT tags its links utm_source=chatgpt.com) → that host's channel; (3) the referrer's host is known → its channel; (4) no referrer and no utm_source → direct; (5) anything else → other. search = search engines (e.g. Google on any country domain, Bing, DuckDuckGo, Ecosia); social = social networks (e.g. Facebook, X and t.co, LinkedIn, Reddit, YouTube, Hacker News); ai_assistant = AI chat assistants (e.g. ChatGPT, Perplexity, Claude, Gemini, Copilot); email = webmail (e.g. Gmail, Outlook) or a link tagged as above. ai_assistant is a LOWER BOUND, not the whole of it: assistant apps and some assistants send no referrer and no tag, so part of that traffic is counted as direct, and there is no way to tell it apart there — say so whenever you quote the AI share. direct also holds bookmarks, typed URLs and any source that strips the referrer. other holds referrers the built-in list does not know (and utm_source values it does not know); get_top_referrers for the same period shows which hosts those are. The list is built in and updated with Genug releases, and every update applies to past data too, since the channel is worked out when read, never stored.${droppedTagsNote} ${SEGMENT_HINT}`,
+      inputSchema: { ...period, ...segmentInput },
+    },
+    async ({ from, to, segment }) => {
+      return withSegment(db, segment, { from, to }, (clause) =>
+        jsonContent(
+          getTrafficChannels(db, { from, to }, pageViewEventType, clause),
         ),
       );
     },
