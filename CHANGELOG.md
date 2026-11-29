@@ -7,7 +7,61 @@ While the version starts with `0.`, breaking changes are expected and
 are marked **Breaking**. See [docs/releasing.md](docs/releasing.md) for
 how a version is cut.
 
-## Unreleased
+## 0.14.0 — 2026-11-29
+
+**Breaking**
+
+- **Requests from HTTP libraries and command-line tools are now dropped
+  as bots.** A request whose User-Agent names `curl`, `wget`, `python-`,
+  `Go-http-client`, `okhttp`, `axios`, `node-fetch` or `Java/` is
+  counted in `get_bot_activity` and not stored, with the same `204` a
+  stored event gets, so nothing tells the sender. If a native app or a
+  server of yours posts to `/events` itself, give it its own
+  User-Agent before you upgrade, or every event it sends is lost
+  without an error.
+
+**Changed**
+
+- **More bots are kept out of your traffic.** Events from a browser a
+  program drives (Puppeteer, Playwright, Selenium) are counted as bots,
+  even when the program fakes a normal User-Agent: the client script
+  now sends a mark when `navigator.webdriver` is set. Page-speed
+  testers (Lighthouse and so PageSpeed Insights, GTmetrix, WebPageTest)
+  and any headless browser are caught by their User-Agent. Each of
+  these used to count as a visit. Your traffic numbers may drop a
+  little after the upgrade, and `get_bot_activity` rise.
+- **A page Chrome prerenders in the background sends nothing until the
+  visitor opens it**, and nothing at all if they never do. Before, a
+  guess from the address bar or the site's speculation rules counted as
+  a page view, and `track()` calls on that page as events.
+- **The script reads two more browser flags**, `navigator.webdriver`
+  and `document.prerendering`, and stores neither. `docs/privacy.md`
+  says so now. If your privacy notice lists what the script reads,
+  add them.
+- **With `READ_ONLY=true` the cockpit lists recent events again**, with
+  each event's name and its time to the minute. The URL and props are
+  still not sent to the browser; the table says they are hidden. If your
+  privacy notice says a published cockpit shows only totals or
+  aggregated statistics, or no single events, update it before you
+  deploy this. On a quiet site those five rows can be most of the day's
+  events, each with its minute (see `READ_ONLY` under Configuration in
+  `docs/deploying.md`).
+- **The cockpit's top pages and top referrers cards are titled "Top 5
+  pages" and "Top 5 referrers"**, so the titles say the lists are cut
+  off.
+- **The cockpit's Devices card is a ring chart**, second after Top 5
+  pages: each device type's share of sessions, the total in the
+  middle, and a legend with each type's share and count.
+
+**Fixed**
+
+- **Dependencies updated** to clear the published advisories, among
+  them `body-parser`, which reads every request to `/events`, `zod`,
+  the MCP SDK and `proxy-addr` (rated critical, but only for a trusted
+  address range; `TRUST_PROXY` is a hop count, so Genug was not
+  exposed). Nothing to change on your side; pull the new image.
+
+**Added**
 
 - **New MCP tool `get_traffic_channels`**: sessions by kind of source
   (direct, search, social, AI assistant, email, other), always all six,
@@ -31,23 +85,11 @@ how a version is cut.
   all, and each row says how many of its views were timed. A tab left
   open in the background counts as time on the page. The agent is told
   not to report it as reading or engaged time.
-
 - **The cockpit shows a Top 5 countries card** when `COUNTRY_LOOKUP=true`:
   the top five countries by sessions, the same numbers
   `get_top_countries` returns. Sessions stored before the lookup was
   turned on are counted on a separate line, not as a country. With the
   lookup off the card isn't shown, and the page looks as before.
-- **The cockpit's top pages and top referrers cards are titled "Top 5
-  pages" and "Top 5 referrers"**, so the titles say the lists are cut
-  off.
-- **The cockpit's Devices card is a ring chart**, second after Top 5
-  pages: each device type's share of sessions, the total in the
-  middle, and a legend with each type's share and count.
-- **With `READ_ONLY=true` the cockpit lists recent events again**, with
-  each event's name and its time to the minute. The URL and props are
-  still not sent to the browser; the table says they are hidden. If your
-  privacy notice says a read-only cockpit shows no single events, update
-  it before you deploy this.
 
 ## 0.13.0 — 2026-10-18
 
