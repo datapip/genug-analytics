@@ -8,6 +8,7 @@ import { migrate } from "../db/migrations.js";
 import { insertEvent } from "../db/events.js";
 import { createMcpServer, getToolManifest } from "./tools.js";
 import { VISITOR_TEXT_CAVEAT } from "./shared.js";
+import { CHANNELS } from "../lib/channels.js";
 
 // These tests call the tools through the real MCP protocol, using the
 // SDK's in-memory transport (no HTTP, nothing mocked). Calling the
@@ -727,6 +728,33 @@ test("a segment on a query parameter ingestion strips is refused, naming the kep
 
   assert.match(String(result.error), /not kept/);
   assert.match(String(result.error), /utm_campaign/);
+  await client.close();
+});
+
+// A channel name the classifier never produces would match no session
+// and read as "no visitors from there".
+test("a channel segment refuses an unknown channel, listing the valid ones", async () => {
+  const { client } = await connect((db) => {
+    insertEvent(
+      db,
+      pageView({ sessionId: "s1", referrer: "https://chatgpt.com/" }),
+    );
+    insertEvent(db, pageView({ sessionId: "s2" }));
+  });
+  const refused = await callRaw(client, "get_traffic_summary", {
+    segment: [{ channel: "chatgpt" }],
+    ...PERIOD,
+  });
+  assert.equal(refused.isError, true);
+  // The whole list, in order: "other" or "search" alone could appear in
+  // any error.
+  assert.match(refused.text, new RegExp(CHANNELS.join(".*"), "s"));
+
+  const channels = await call(client, "get_traffic_channels", {
+    segment: [{ channel: "ai_assistant" }],
+    ...PERIOD,
+  });
+  assert.equal(channels.totalSessions, 1);
   await client.close();
 });
 

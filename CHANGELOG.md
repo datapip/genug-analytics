@@ -17,6 +17,12 @@ how a version is cut.
   releases. Each update also applies to past data, because the channel
   is worked out when read and never stored. Traffic from AI assistants
   is a lower bound: apps that send no referrer show up as direct.
+- **Segments take a `channel` condition** with the same six channels,
+  so any tool can be narrowed to, say, visitors from AI assistants:
+  "how far do they get in the checkout funnel" is one call to
+  `get_steps_funnel`. A session is in the same channel here as in
+  `get_traffic_channels`, and a mistyped channel name is refused with
+  the valid ones listed.
 
 - **The cockpit shows a Top 5 countries card** when `COUNTRY_LOOKUP=true`:
   the top five countries by sessions, the same numbers

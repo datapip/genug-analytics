@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import type { Period } from "./period.js";
 import { bareHost, parseUrl, queryParam, siteHost } from "./url.js";
 import { IN_SESSION_STARTED_IN_PERIOD } from "./sessionScope.js";
+import { classifyEntry, type Channel } from "./channels.js";
 
 // A segment is a set of sessions, described by conditions that must all
 // be true (AND). Every query that takes a period also takes a segment, so
@@ -37,6 +38,9 @@ export type SegmentCondition =
   | { kind: "host"; value: string }
   // Where the session's first page view came from; null = direct.
   | { kind: "referrerHost"; value: string | null }
+  // The kind of source the session came from (lib/channels.ts), by the
+  // same classifyEntry that getTrafficChannels counts with.
+  | { kind: "channel"; value: Channel }
   // The path of the session's first page view.
   | { kind: "entryPath"; value: string }
   // One query parameter on the session's first page view, such as
@@ -166,10 +170,11 @@ export function buildSegment(
         break;
       }
       case "referrerHost":
+      case "channel":
       case "entryPath":
       case "entryParam": {
         // Worked out in JavaScript, as in getTopReferrers and
-        // getEntryPages: the host or query parameter is parsed from the
+        // getEntryPages: the host, channel or query parameter comes from the
         // stored URL when queried, not stored as a column (see "Data
         // model" in docs/decisions.md). The matching session ids are
         // passed as one JSON array (json_each), as in lib/funnel.ts, to
@@ -256,7 +261,7 @@ function entrySessions(
 function matchesEntry(
   condition: Extract<
     SegmentCondition,
-    { kind: "referrerHost" | "entryPath" | "entryParam" }
+    { kind: "referrerHost" | "channel" | "entryPath" | "entryParam" }
   >,
   entry: EntryPageView,
 ): boolean {
@@ -272,6 +277,10 @@ function matchesEntry(
       // getTopReferrers.
       return bareHost(host) === bareHost(condition.value);
     }
+    case "channel":
+      // A self-referral has no channel (null) and so matches none, not
+      // even `other`, just as getTrafficChannels leaves it uncounted.
+      return classifyEntry(entry) === condition.value;
     case "entryPath":
       return parseUrl(entry.url).path === condition.value;
     case "entryParam":

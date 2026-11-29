@@ -18,6 +18,7 @@ import {
   describeKeptQueryParams,
 } from "../lib/url.js";
 import { periodHasCountries } from "../lib/audience.js";
+import { CHANNELS, channelSchema } from "../lib/channels.js";
 
 // What every tool module exports: a function that registers its tools
 // on the server. It returns nothing; createMcpServer records each tool
@@ -300,6 +301,11 @@ const segmentCondition = z
       .describe(
         'Sessions whose entry page view came from this host, e.g. "www.google.com" (apex and www fold together). null = direct traffic.',
       ),
+    channel: channelSchema
+      .optional()
+      .describe(
+        `Sessions from this kind of source: ${CHANNELS.join(", ")}. Decided exactly as get_traffic_channels decides it (its description has the rules), so a channel segment holds the same sessions that tool counts for that channel; self-referrals are in none. ai_assistant is a lower bound: assistant traffic that arrives without a referrer or tag is direct.`,
+      ),
     entryPath: z
       .string()
       .optional()
@@ -327,7 +333,7 @@ export const segmentInput = {
     .max(5)
     .optional()
     .describe(
-      'Optional. Narrows every number in the answer to the sessions matching ALL of these conditions (AND; there is no OR). Each condition names exactly one dimension: event (with optional property + value), deviceType, browser, language, country, host, referrerHost, entryPath, or entryParam + entryParamValue. Entry-based dimensions look at the page view that started the session, for sessions that started in the period. Example: with get_top_referrers, [{"event": "order_completed", "property": "product_id", "value": "abc"}] answers "where did buyers of abc come from"; with get_top_pages, [{"deviceType": "mobile"}] answers "what do phone visitors read".',
+      'Optional. Narrows every number in the answer to the sessions matching ALL of these conditions (AND; there is no OR). Each condition names exactly one dimension: event (with optional property + value), deviceType, browser, language, country, host, referrerHost, channel, entryPath, or entryParam + entryParamValue. Entry-based dimensions look at the page view that started the session, for sessions that started in the period. Example: with get_top_referrers, [{"event": "order_completed", "property": "product_id", "value": "abc"}] answers "where did buyers of abc come from"; with get_top_pages, [{"deviceType": "mobile"}] answers "what do phone visitors read"; with get_steps_funnel, [{"channel": "ai_assistant"}] answers "how far do visitors from AI assistants get".',
     ),
 };
 
@@ -340,6 +346,7 @@ const DIMENSIONS = [
   "country",
   "host",
   "referrerHost",
+  "channel",
   "entryPath",
   "entryParam",
 ] as const;
@@ -545,6 +552,11 @@ export function resolveSegment(
         conditions.push({ kind: "referrerHost", value: host });
         break;
       }
+      // The schema's enum has already refused a name outside CHANNELS,
+      // with the list of valid ones.
+      case "channel":
+        conditions.push({ kind: "channel", value: condition.channel! });
+        break;
       case "entryPath": {
         const path = condition.entryPath!;
         if (!path.startsWith("/") || /[?#]/.test(path)) {
@@ -602,4 +614,4 @@ export function withSegment<T>(
 // The sentence a tool's description adds to say it takes a segment; the
 // argument's own description has the details.
 export const SEGMENT_HINT =
-  "Accepts the optional `segment` argument to narrow every number to a set of sessions (e.g. buyers of one product, or mobile visitors).";
+  "Accepts the optional `segment` argument to narrow every number to a set of sessions (e.g. buyers of one product, mobile visitors, or visitors from AI assistants).";

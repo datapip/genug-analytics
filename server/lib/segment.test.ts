@@ -5,7 +5,8 @@ import { migrate } from "../db/migrations.js";
 import { insertEvent } from "../db/events.js";
 import { buildSegment, periodHosts, type SegmentCondition } from "./segment.js";
 import { getTrafficSummary, getSessionSummary } from "./traffic.js";
-import { getEntryPages } from "./content.js";
+import { getEntryPages, getTrafficChannels } from "./content.js";
+import { CHANNELS } from "./channels.js";
 import type { Period } from "./period.js";
 
 // The traffic summary for a one-condition segment (an event, optionally
@@ -790,6 +791,94 @@ test("an entry-based condition only knows sessions that started in the period", 
     summaryFor(db, [{ kind: "referrerHost", value: "google.com" }]).sessions,
     0,
   );
+});
+
+// The segment and get_traffic_channels must agree on every session, or
+// "visitors from AI assistants" would be one set in the channel tool and
+// another in every segmented tool. One session per rule, plus a second
+// page view that must not change its session's channel.
+test("a channel segment holds exactly the sessions getTrafficChannels counts for it", () => {
+  const db = setupDb();
+  visit(db, "direct", "https://example.com/");
+  visit(db, "search", "https://example.com/", {
+    referrer: "https://www.google.de/",
+  });
+  visit(db, "search", "https://example.com/next", {
+    referrer: "https://t.co/",
+    ts: "2026-01-01T10:05:00.000Z",
+  });
+  visit(db, "ai-referrer", "https://example.com/", {
+    referrer: "https://gemini.google.com/",
+  });
+  visit(db, "ai-tag", "https://example.com/?utm_source=chatgpt.com");
+  visit(db, "email", "https://example.com/?utm_medium=Newsletter", {
+    referrer: "https://www.google.com/",
+  });
+  visit(db, "social", "https://example.com/", {
+    referrer: "https://t.co/abc",
+  });
+  visit(db, "other-host", "https://example.com/", {
+    referrer: "https://blog.example.org/",
+  });
+  visit(db, "other-tag", "https://example.com/?utm_source=somewhere");
+  // Started yesterday, still browsing today: in neither, on both sides.
+  visit(db, "yesterday", "https://example.com/", {
+    referrer: "https://www.google.com/",
+    ts: "2025-12-31T23:55:00.000Z",
+  });
+  visit(db, "yesterday", "https://example.com/next", {
+    referrer: "https://example.com/",
+    ts: "2026-01-01T00:05:00.000Z",
+  });
+
+  const unsegmented = getTrafficChannels(db, PERIOD, "page_view");
+  for (const channel of CHANNELS) {
+    const clause = buildSegment(
+      db,
+      [{ kind: "channel", value: channel }],
+      PERIOD,
+      "page_view",
+    );
+    const expected = unsegmented.channels.find(
+      (row) => row.channel === channel,
+    )!.sessions;
+    // Seen through the segment, the tool finds that channel's sessions
+    // and nothing in any other channel.
+    const segmented = getTrafficChannels(db, PERIOD, "page_view", clause);
+    assert.deepEqual(
+      segmented.channels.map((row) => row.sessions),
+      CHANNELS.map((c) => (c === channel ? expected : 0)),
+      channel,
+    );
+    assert.equal(
+      getTrafficSummary(db, PERIOD, "page_view", clause).sessions,
+      expected,
+      channel,
+    );
+  }
+  // Each rule above was hit, so the comparison was not of zeros.
+  assert.deepEqual(
+    unsegmented.channels.map((row) => row.sessions),
+    [1, 1, 1, 2, 1, 2],
+  );
+});
+
+// Null from classifyEntry is "not a source", not an unknown one, so it
+// must not fall into `other` on the segment's side either.
+test("a self-referral session matches no channel condition, not even other", () => {
+  const db = setupDb();
+  visit(db, "s1", "https://example.com/", {
+    referrer: "https://www.example.com/blog",
+  });
+
+  assert.equal(summaryFor(db, []).sessions, 1);
+  for (const channel of CHANNELS) {
+    assert.equal(
+      summaryFor(db, [{ kind: "channel", value: channel }]).sessions,
+      0,
+      channel,
+    );
+  }
 });
 
 test("an empty condition list is no segment at all", () => {

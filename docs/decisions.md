@@ -5775,9 +5775,21 @@ sessions those rules would have caught then go by their referrer, with
 no error. `droppedChannelTags` notices this at startup, and the tool's
 description then tells the agent which tag is missing and to say so.
 
-`isSelfReferral` and `queryParam` moved to `lib/url.ts`. The segment's
-coming `channel` condition calls `classifyEntry` from `segment.ts`, and
-`channels.ts` importing from `segment.ts` would have made a cycle.
+`isSelfReferral` and `queryParam` moved to `lib/url.ts`, so
+`segment.ts` can import `channels.ts` without a cycle.
+
+**`channel` is also a segment condition**, so "what do visitors from AI
+assistants buy" is `get_steps_funnel` with `[{"channel": "ai_assistant"}]`
+rather than a tool of its own. It is an entry condition like
+`referrerHost`, and calls the same `classifyEntry` on the same first page
+views as `get_traffic_channels`. Any second implementation would let the
+segment and the tool disagree about which session is which, with
+nothing to show it. A test runs both over one fixture and compares them
+channel by channel. The value is the `z.enum` from `lib/channels.ts`,
+never a free string, so a mistyped name is refused with the six valid
+ones instead of matching no session. A self-referral has no channel and
+matches no condition, `other` included, just as the tool leaves it
+uncounted.
 
 **Not done.** A setting to add hosts. If someone asks, it would be a
 `KEPT_QUERY_PARAMS`-style variable read in `loadConfig`, added on top
