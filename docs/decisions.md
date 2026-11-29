@@ -5759,7 +5759,13 @@ host and any subdomain, and the most specific entry wins, so
 `brand.*` entry covers search engines on country domains: the brand
 followed by one top-level domain, or one behind `co.` or `com.`
 (`google.co.uk`, `google.com.br`). A public suffix list would be exact,
-but it would be a dependency for a handful of search engines. Only
+but it would be a dependency for a handful of search engines. A brand
+matches only itself and its `www.` host, because a search engine's
+other subdomains are other products (`docs.google.com`,
+`mail.yandex.ru`); `*.brand.*` takes any subdomain, for Pinterest's
+language hosts. A host longer than 253 characters matches nothing:
+the input is the sender's to write, and trying every tail of a long
+dotted string costs the square of its labels on every query. Only
 hosts we are sure about are listed: `other` is an honest fallback,
 while a wrong entry misfiles sessions with no trace.
 

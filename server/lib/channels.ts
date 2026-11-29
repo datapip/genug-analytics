@@ -38,9 +38,14 @@ type HostChannel = Exclude<Channel, "direct" | "other">;
 
 // An entry matches that host and any subdomain of it. A name ending in
 // ".*" is a brand on any country domain (google.de, google.co.uk); see
-// matchesBrand. Only hosts we are sure about are listed: a host left
-// out counts as `other`, which is honest, while a wrong entry puts a
-// session in the wrong channel with nothing to show it happened.
+// BRAND_SUFFIX. A brand matches only itself and its www. host, because
+// a search engine's other subdomains are other products: docs.google.com
+// is not a search, and mail.yandex.ru is email. A brand starting "*."
+// takes any subdomain, for a site whose subdomains are the same site in
+// another language (de.pinterest.com). Only hosts we are sure about are
+// listed: a host left out counts as `other`, which is honest, while a
+// wrong entry puts a session in the wrong channel with nothing to show
+// it happened.
 const HOSTS: Record<HostChannel, readonly string[]> = {
   ai_assistant: [
     "chatgpt.com",
@@ -80,7 +85,7 @@ const HOSTS: Record<HostChannel, readonly string[]> = {
     "xing.com",
     "reddit.com",
     "youtube.com",
-    "pinterest.*",
+    "*.pinterest.*",
     "tiktok.com",
     "threads.net",
     "bsky.app",
@@ -95,14 +100,24 @@ const HOSTS: Record<HostChannel, readonly string[]> = {
 };
 
 const exactHosts = new Map<string, HostChannel>();
-const brands = new Map<string, HostChannel>();
+const brands = new Map<
+  string,
+  { channel: HostChannel; anySubdomain: boolean }
+>();
 for (const [channel, hosts] of Object.entries(HOSTS) as [
   HostChannel,
   readonly string[],
 ][]) {
   for (const host of hosts) {
-    if (host.endsWith(".*")) brands.set(host.slice(0, -2), channel);
-    else exactHosts.set(host, channel);
+    if (!host.endsWith(".*")) {
+      exactHosts.set(host, channel);
+      continue;
+    }
+    const anySubdomain = host.startsWith("*.");
+    brands.set(host.slice(anySubdomain ? 2 : 0, -2), {
+      channel,
+      anySubdomain,
+    });
   }
 }
 
@@ -117,14 +132,27 @@ const BRAND_SUFFIX = /^(?:(?:co|com)\.)?[a-z]{2,}$/;
 // Shorter and shorter tails of the host are tried, longest first, so the
 // most specific entry wins: gemini.google.com is an AI assistant even
 // though google.com is a search engine.
+//
+// The input is a referrer host or a utm_source, both the sender's to
+// write and up to 2048 characters long. Trying every tail costs the
+// square of the label count, so a long dotted string would hold up
+// every query that classifies its session. No real host is longer than
+// 253 characters, so a longer one is no host the list could know.
+const MAX_HOST_LENGTH = 253;
+
 export function channelForHost(rawHost: string): HostChannel | null {
+  if (rawHost.length > MAX_HOST_LENGTH) return null;
   const labels = rawHost.toLowerCase().replace(/\.$/, "").split(".");
   for (let i = 0; i < labels.length; i++) {
     const exact = exactHosts.get(labels.slice(i).join("."));
     if (exact) return exact;
     const brand = brands.get(labels[i]);
-    if (brand && BRAND_SUFFIX.test(labels.slice(i + 1).join("."))) {
-      return brand;
+    if (
+      brand &&
+      (brand.anySubdomain || i === 0 || (i === 1 && labels[0] === "www")) &&
+      BRAND_SUFFIX.test(labels.slice(i + 1).join("."))
+    ) {
+      return brand.channel;
     }
   }
   return null;

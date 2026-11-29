@@ -55,6 +55,41 @@ test("a brand entry matches the brand on any country domain, and nothing longer"
   assert.equal(channelForHost("com.google.android.gm"), null);
 });
 
+test("a search brand covers only itself and www., not its other products", () => {
+  assert.equal(channelForHost("google.com"), "search");
+  assert.equal(channelForHost("www.google.co.uk"), "search");
+  for (const host of [
+    "docs.google.com",
+    "play.google.com",
+    "accounts.google.com",
+    "notebooklm.google.com",
+    "mail.yandex.ru",
+    "www.docs.google.com",
+  ]) {
+    assert.equal(channelForHost(host), null, host);
+  }
+  // The entries listed for those products still win.
+  assert.equal(channelForHost("gemini.google.com"), "ai_assistant");
+  assert.equal(channelForHost("mail.google.com"), "email");
+  // A brand marked for any subdomain keeps them.
+  assert.equal(channelForHost("pinterest.com"), "social");
+  assert.equal(channelForHost("www.pinterest.de"), "social");
+});
+
+test("a string longer than any host is no host, even ending in one", () => {
+  // Without the cap this would be search, after a slow walk over a
+  // thousand labels.
+  assert.equal(channelForHost("a.".repeat(1000) + "bing.com"), null);
+  // The longest a real host can be still matches.
+  const longest =
+    ["a", "b", "c"].map((c) => c.repeat(63)).join(".") +
+    "." +
+    "d".repeat(52) +
+    ".bing.com";
+  assert.equal(longest.length, 253);
+  assert.equal(channelForHost(longest), "search");
+});
+
 test("rule 1: an email-tagged link is email, whatever the referrer", () => {
   assert.equal(
     classify(`${PAGE}?utm_medium=email`, "https://www.google.com/"),
