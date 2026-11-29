@@ -91,6 +91,123 @@ export function getTopPages(
   );
 }
 
+export interface TimedPage extends PageKey {
+  views: number;
+  timedViews: number; // views followed by another page view in the session
+  medianSeconds: number | null; // null when timedViews is 0
+}
+
+export interface TimeOnPage extends Ranked<TimedPage> {
+  // The same three numbers over every page, not just the listed ones:
+  // the median of all timed views, not a median of the pages' medians.
+  allPages: Omit<TimedPage, keyof PageKey>;
+}
+
+// How long a page view lasted, measured as the gap to the next page view
+// in the same session, as Matomo and the old Google Analytics did. The
+// last page view of a session has no next one, so it is counted in
+// `views` but has no time; that leaves out every one-page session. See
+// "Time on page" in docs/decisions.md.
+//
+// Which views count is the same as getTopPages: page views with ts in
+// the period, so `views` matches it for the same period and segment. The
+// next page view may fall after `to` (a view at 23:59 whose successor
+// came at 00:01 belongs to this period and is timed), so the window reads
+// every later page view of the period's sessions, with no fixed
+// lookahead: lib/session.ts ends a session after 30 minutes without any
+// event, not without a page view, so a visit kept alive by clicks or
+// custom events can have two page views more than 30 minutes apart.
+//
+// **`ts >= @from` is required.** The outer query only cuts at @to, so
+// this is what keeps a view from before the period out of the result
+// (a test fails without it). Since LEAD only looks forward, it costs no
+// in-period view its successor, and it stops the window from reading
+// each session's earlier history. The segment is about
+// whole sessions (session_id IN ...), so applying it before the window
+// can't take a page view out of the middle of a session.
+//
+// The unary + on `event` stops SQLite from reading every page view since
+// @from through the (event, ts) index, which grows with all history
+// after an old period. With it, SQLite uses the (session_id, ts) index
+// instead: one short range per session, already in the window's order.
+export function getTimeOnPage(
+  db: Database.Database,
+  period: Period,
+  limit: number,
+  pageViewEvent: string,
+  segment: SegmentClause = NO_SEGMENT,
+): TimeOnPage {
+  const rows = db
+    .prepare(
+      `SELECT url, ts, next_ts
+       FROM (
+         SELECT url, ts,
+                LEAD(ts) OVER (PARTITION BY session_id ORDER BY ts, id) AS next_ts
+         FROM events
+         WHERE +event = @pageViewEvent AND ts >= @from
+           AND session_id IN (
+             SELECT session_id FROM events
+             WHERE event = @pageViewEvent AND ts BETWEEN @from AND @to
+           )${segment.sql}
+       )
+       WHERE ts <= @to`,
+    )
+    .all({
+      pageViewEvent,
+      from: period.from,
+      to: period.to,
+      ...segment.params,
+    }) as { url: string; ts: string; next_ts: string | null }[];
+
+  // ts is an ISO string with milliseconds (db/events.ts), so the gap is
+  // worked out here rather than with SQLite's date functions.
+  const byPage = new Map<string, { views: number; gaps: number[] }>();
+  const allGaps: number[] = [];
+  for (const row of rows) {
+    const key = pageKey(row.url);
+    const page = byPage.get(key) ?? { views: 0, gaps: [] };
+    page.views += 1;
+    if (row.next_ts !== null) {
+      const seconds = (Date.parse(row.next_ts) - Date.parse(row.ts)) / 1000;
+      page.gaps.push(seconds);
+      allGaps.push(seconds);
+    }
+    byPage.set(key, page);
+  }
+
+  const ranked = rank(
+    [...byPage.entries()].map(([key, { views, gaps }]) => ({
+      ...fromPageKey(key),
+      views,
+      timedViews: gaps.length,
+      medianSeconds: median(gaps),
+    })),
+    (row) => row.views,
+    limit,
+  );
+  return {
+    ...ranked,
+    allPages: {
+      views: rows.length,
+      timedViews: allGaps.length,
+      medianSeconds: median(allGaps),
+    },
+  };
+}
+
+// The median, not the mean: one tab left open for 25 minutes would
+// otherwise outweigh dozens of real reads. SQLite has no median.
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const value =
+    sorted.length % 2 === 1
+      ? sorted[middle]!
+      : (sorted[middle - 1]! + sorted[middle]!) / 2;
+  return roundTo(value, 1);
+}
+
 interface EntryPageView {
   url: string;
   referrer: string | null;

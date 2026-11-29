@@ -2,6 +2,7 @@ import { z } from "zod";
 import { pageViewEventType } from "@genug/schema-registry";
 import {
   getTopPages,
+  getTimeOnPage,
   getTopReferrers,
   getTrafficChannels,
   getTopEntryParams,
@@ -53,6 +54,25 @@ export const registerContentTools: ToolRegistrar = (
       return withSegment(db, segment, { from, to }, (clause) =>
         jsonContent(
           getTopPages(db, { from, to }, limit, pageViewEventType, clause),
+        ),
+      );
+    },
+  );
+
+  server.registerTool(
+    "get_time_on_page",
+    {
+      description: `Get how long visitors stayed on each page, as the median number of seconds from a page view to the NEXT PAGE VIEW IN THE SAME VISIT — the method Matomo and the old Google Analytics used. The last page of every visit has no next page view, so it has no time and is left out of the median (it is still counted in views). That means ONE-PAGE VISITS (BOUNCES) ARE NOT IN THE MEDIAN AT ALL, and on a site where most visits read one article the median describes a minority of views: compare timedViews with views before quoting it, and say how many views it covers. A tab left open in the background counts as time on the page, up to the 30-minute session timeout; so does time spent on another site before coming back, and a visit kept alive by other events (clicks, custom events) can show a gap longer than 30 minutes. This is NOT engaged time, active time or reading time, and must not be reported as any of those — nothing measures whether the visitor was looking. Each row carries views (page views in the period, the same count get_top_pages gives), timedViews (those followed by another page view in the visit) and medianSeconds (null when timedViews is 0). A view near the period's end is timed by its next page view even when that came after the end. Ranked by views, not by time, so a page with one long view does not top the list. Query string and fragment are dropped. ${PAGE_ROW} ${rankedShape("views")} allPages carries views, timedViews and medianSeconds over every page, not just the listed ones — use it for the site-wide figure rather than combining the rows' medians. ${SEGMENT_HINT} ${VISITOR_TEXT_CAVEAT}`,
+      inputSchema: {
+        ...period,
+        ...segmentInput,
+        limit: limitInput("Max number of pages to return"),
+      },
+    },
+    async ({ from, to, segment, limit }) => {
+      return withSegment(db, segment, { from, to }, (clause) =>
+        jsonContent(
+          getTimeOnPage(db, { from, to }, limit, pageViewEventType, clause),
         ),
       );
     },

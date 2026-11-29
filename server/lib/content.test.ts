@@ -11,6 +11,7 @@ import {
   getTopReferrers,
   getTopEntryParams,
   getTrafficChannels,
+  getTimeOnPage,
 } from "./content.js";
 import { buildSegment } from "./segment.js";
 
@@ -988,4 +989,225 @@ test("getTrafficChannels applies the segment", () => {
     result.channels.find((c) => c.channel === "ai_assistant")?.sessions,
     0,
   );
+});
+
+// One page view of session `sessionId`, for the time-on-page tests.
+function timedView(
+  db: Database.Database,
+  sessionId: string,
+  ts: string,
+  path: string,
+  extra: Partial<Parameters<typeof insertEvent>[1]> = {},
+) {
+  insertEvent(db, {
+    event: "page_view",
+    visitorId: `v-${sessionId}`,
+    sessionId,
+    ts,
+    url: `https://example.com${path}`,
+    props: {},
+    ...extra,
+  });
+}
+
+function timedRow(result: ReturnType<typeof getTimeOnPage>, path: string) {
+  return result.items.find((row) => row.path === path);
+}
+
+test("getTimeOnPage times a view by the gap to the next one and leaves the last untimed", () => {
+  const db = setupDb();
+  timedView(db, "s1", "2026-01-01T10:00:00.000Z", "/a");
+  timedView(db, "s1", "2026-01-01T10:00:40.000Z", "/b");
+
+  const result = getTimeOnPage(db, PERIOD, 10, "page_view");
+  assert.deepEqual(timedRow(result, "/a"), {
+    host: "example.com",
+    path: "/a",
+    views: 1,
+    timedViews: 1,
+    medianSeconds: 40,
+  });
+  assert.deepEqual(timedRow(result, "/b"), {
+    host: "example.com",
+    path: "/b",
+    views: 1,
+    timedViews: 0,
+    medianSeconds: null,
+  });
+  assert.deepEqual(result.allPages, {
+    views: 2,
+    timedViews: 1,
+    medianSeconds: 40,
+  });
+});
+
+test("getTimeOnPage gives a one-page session a view but no time", () => {
+  const db = setupDb();
+  timedView(db, "s1", "2026-01-01T10:00:00.000Z", "/a");
+
+  const result = getTimeOnPage(db, PERIOD, 10, "page_view");
+  assert.deepEqual(result.items, [
+    {
+      host: "example.com",
+      path: "/a",
+      views: 1,
+      timedViews: 0,
+      medianSeconds: null,
+    },
+  ]);
+  assert.deepEqual(result.allPages, {
+    views: 1,
+    timedViews: 0,
+    medianSeconds: null,
+  });
+});
+
+test("getTimeOnPage times a view at the period's end by a next view after it", () => {
+  const db = setupDb();
+  // Before the period, followed by a view inside it: not this period's.
+  timedView(db, "s0", "2025-12-31T23:59:50.000Z", "/early");
+  timedView(db, "s0", "2026-01-01T00:00:10.000Z", "/first");
+  // Inside the period, followed by a view after it: timed.
+  timedView(db, "s1", "2026-01-01T23:59:30.000Z", "/late");
+  timedView(db, "s1", "2026-01-02T00:00:10.000Z", "/next-day");
+  // Kept alive by a custom event, so the next view is 50 minutes on and
+  // still the same session: the lookahead is not a fixed 30 minutes.
+  timedView(db, "s2", "2026-01-01T23:50:00.000Z", "/long");
+  insertEvent(db, {
+    event: "signup",
+    visitorId: "v-s2",
+    sessionId: "s2",
+    ts: "2026-01-02T00:15:00.000Z",
+    url: "https://example.com/long",
+    props: {},
+  });
+  timedView(db, "s2", "2026-01-02T00:40:00.000Z", "/after");
+
+  const result = getTimeOnPage(db, PERIOD, 10, "page_view");
+  // Every page has one view, so sort: rank() keeps SQL's order on a tie.
+  assert.deepEqual(
+    result.items
+      .map((row) => [row.path, row.timedViews, row.medianSeconds])
+      .sort(),
+    [
+      ["/first", 0, null],
+      ["/late", 1, 40],
+      ["/long", 1, 3000],
+    ],
+  );
+  assert.equal(result.allPages.views, 3);
+});
+
+test("getTimeOnPage never times one session's view by another's", () => {
+  const db = setupDb();
+  timedView(db, "s1", "2026-01-01T10:00:00.000Z", "/a");
+  timedView(db, "s2", "2026-01-01T10:00:10.000Z", "/b");
+  timedView(db, "s1", "2026-01-01T10:01:00.000Z", "/c");
+
+  const result = getTimeOnPage(db, PERIOD, 10, "page_view");
+  assert.equal(timedRow(result, "/a")?.medianSeconds, 60);
+  assert.equal(timedRow(result, "/b")?.timedViews, 0);
+});
+
+test("getTimeOnPage reports the median, which one open tab can't drag up", () => {
+  const db = setupDb();
+  [10, 12, 1500].forEach((seconds, i) => {
+    timedView(db, `s${i}`, "2026-01-01T10:00:00.000Z", "/a");
+    timedView(
+      db,
+      `s${i}`,
+      new Date(
+        Date.parse("2026-01-01T10:00:00.000Z") + seconds * 1000,
+      ).toISOString(),
+      "/b",
+    );
+  });
+  // An even count takes the mean of the middle two.
+  timedView(db, "s9", "2026-01-01T11:00:00.000Z", "/c");
+  timedView(db, "s9", "2026-01-01T11:00:20.000Z", "/c");
+  timedView(db, "s9", "2026-01-01T11:00:50.000Z", "/b");
+
+  const result = getTimeOnPage(db, PERIOD, 10, "page_view");
+  assert.equal(timedRow(result, "/a")?.medianSeconds, 12);
+  assert.equal(timedRow(result, "/c")?.medianSeconds, 25);
+  // Over every timed view (10, 12, 20, 30, 1500), not the pages' medians.
+  assert.equal(result.allPages.medianSeconds, 20);
+});
+
+test("getTimeOnPage groups query strings into one page, ranks by views and matches getTopPages", () => {
+  const db = setupDb();
+  timedView(db, "s1", "2026-01-01T10:00:00.000Z", "/a?utm_source=x");
+  timedView(db, "s1", "2026-01-01T10:00:30.000Z", "/b");
+  timedView(db, "s2", "2026-01-01T11:00:00.000Z", "/a#top");
+  timedView(db, "s2", "2026-01-01T11:00:50.000Z", "/b");
+  timedView(db, "s3", "2026-01-01T12:00:00.000Z", "/b");
+
+  const result = getTimeOnPage(db, PERIOD, 1, "page_view");
+  assert.deepEqual(result.items, [
+    {
+      host: "example.com",
+      path: "/b",
+      views: 3,
+      timedViews: 0,
+      medianSeconds: null,
+    },
+  ]);
+  assert.equal(result.groups, 2);
+  assert.equal(result.total, 5);
+
+  const all = getTimeOnPage(db, PERIOD, 10, "page_view");
+  assert.deepEqual(timedRow(all, "/a"), {
+    host: "example.com",
+    path: "/a",
+    views: 2,
+    timedViews: 2,
+    medianSeconds: 40,
+  });
+  const top = getTopPages(db, PERIOD, 10, "page_view");
+  assert.deepEqual(
+    all.items.map((row) => [row.path, row.views]),
+    top.items.map((row) => [row.path, row.views]),
+  );
+});
+
+test("getTimeOnPage applies the segment", () => {
+  const db = setupDb();
+  timedView(db, "s1", "2026-01-01T10:00:00.000Z", "/a", {
+    deviceType: "mobile",
+  });
+  timedView(db, "s1", "2026-01-01T10:00:15.000Z", "/b", {
+    deviceType: "mobile",
+  });
+  timedView(db, "s2", "2026-01-01T10:00:00.000Z", "/a", {
+    deviceType: "desktop",
+  });
+  timedView(db, "s2", "2026-01-01T10:05:00.000Z", "/b", {
+    deviceType: "desktop",
+  });
+  const mobile = buildSegment(
+    db,
+    [{ kind: "deviceType", value: "mobile" }],
+    PERIOD,
+    "page_view",
+  );
+
+  const result = getTimeOnPage(db, PERIOD, 10, "page_view", mobile);
+  assert.equal(timedRow(result, "/a")?.views, 1);
+  assert.equal(timedRow(result, "/a")?.medianSeconds, 15);
+  assert.equal(result.allPages.views, 2);
+});
+
+// With consent, visitor_id lasts across visits, so partitioning by it
+// would time a visit's last page by the next visit's first, hours later.
+test("getTimeOnPage never times a visit's last page by the same visitor's next visit", () => {
+  const db = setupDb();
+  const visitor = { visitorId: "returning" };
+  timedView(db, "s1", "2026-01-01T10:00:00.000Z", "/a", visitor);
+  timedView(db, "s1", "2026-01-01T10:00:30.000Z", "/b", visitor);
+  timedView(db, "s2", "2026-01-01T15:00:00.000Z", "/c", visitor);
+
+  const result = getTimeOnPage(db, PERIOD, 10, "page_view");
+  assert.equal(timedRow(result, "/b")?.timedViews, 0);
+  assert.equal(timedRow(result, "/b")?.medianSeconds, null);
+  assert.equal(result.allPages.timedViews, 1);
 });

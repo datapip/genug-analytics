@@ -1232,6 +1232,7 @@ const TOOLS_RETURNING_VISITOR_TEXT = [
   "get_top_entry_pages",
   "get_top_exit_pages",
   "get_top_pages",
+  "get_time_on_page",
   "get_top_referrers",
   "get_top_rejected_events",
 ];

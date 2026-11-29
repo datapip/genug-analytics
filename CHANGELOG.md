@@ -23,6 +23,14 @@ how a version is cut.
   `get_steps_funnel`. A session is in the same channel here as in
   `get_traffic_channels`, and a mistyped channel name is refused with
   the valid ones listed.
+- **New MCP tool `get_time_on_page`**: the median time per page,
+  measured as the gap to the visitor's next page view in the same
+  visit. The client and the stored data don't change, so it works on
+  your existing data. The last page of every visit has no next page
+  view, so it has no time: one-page visits are not in the median at
+  all, and each row says how many of its views were timed. A tab left
+  open in the background counts as time on the page. The agent is told
+  not to report it as reading or engaged time.
 
 - **The cockpit shows a Top 5 countries card** when `COUNTRY_LOOKUP=true`:
   the top five countries by sessions, the same numbers

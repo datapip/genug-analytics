@@ -5795,3 +5795,66 @@ uncounted.
 `KEPT_QUERY_PARAMS`-style variable read in `loadConfig`, added on top
 of the built-ins, never replacing them. Also not done: a cockpit card,
 and a `paid` channel.
+
+### Time on page, from page-view gaps
+
+"Which pages hold attention" is answered with no client change, no new
+event and nothing new stored: `get_time_on_page` measures a page view
+as the gap to the **next page view in the same session**, as Matomo and
+the old Google Analytics did. Single-page apps work too, because a route
+change sends a page view.
+
+**The next page view only, not the next event.** A click or custom
+event is not the visitor leaving the page, so it doesn't end the time.
+The last page view of every session has no next one. It is counted in
+`views` but has no time, which leaves every one-page session out of the
+median. The tool's description says so in capitals and tells the agent
+to compare `timedViews` with `views` before quoting it. On a site where
+most visits read one article, the median describes a minority of views.
+
+**The median, not the mean**, computed in JavaScript because SQLite has
+none. One tab left open for 25 minutes would move a mean more than
+dozens of real reads do. `allPages` is the median of every timed view,
+not a median of the pages' medians.
+
+**The 30-minute cap the plan assumed doesn't exist.** The plan said a
+gap can't exceed the session timeout, so the window would only need to
+see 30 minutes past `to`. Checked against `lib/session.ts`, that is
+false: a session ends after 30 minutes without _any_ event, not without
+a page view, so a visit kept alive by clicks or custom events can have
+two page views an hour apart. Two consequences:
+
+- The window reads **the rest of each session** after `from`, with no
+  fixed lookahead. A view at 23:50 whose next page view came at 00:40,
+  with a custom event at 00:15 in between, is timed at 50 minutes. A
+  30-minute lookahead would have left it untimed without any sign. A
+  test covers exactly this case.
+- Gaps over 30 minutes are **kept, not capped**. The visit was still
+  going, and capping would invent a number. The median keeps them from
+  dominating. The client has no heartbeat, so a tab left alone with
+  nothing happening still ends at the timeout.
+
+**Which views count is getTopPages' rule**: page views with `ts` in the
+period, so `views` matches `get_top_pages` for the same period and
+segment (a test compares them). This is not the "sessions that started
+in the period" scope of the session queries (`lib/sessionScope.ts`). The
+question is about pages viewed in the period, and a session that
+started at 23:55 the day before still viewed pages today. A view before
+`from` is not reported, even when its next page view falls inside the
+period.
+
+**The index.** The first version read every page view since `from`
+through the (event, ts) index, which grows with all later history when
+the period is old. `+event` turns that off, and SQLite then uses the
+(session_id, ts) index: one short range per session in the period,
+already in the window's order, so there is no sort either.
+
+**Smaller edges.** In consentless mode the visitor id changes at the
+site's midnight, so a session never spans it, and the last view before
+midnight is untimed like any other last view. Two page views with the
+same `ts` are ordered by `id`, so the result doesn't depend on SQLite's
+choice.
+
+**Not done.** No cockpit card: the number can't be read without the
+caveats above, so it belongs to the agent. Real engaged time and scroll
+depth need a client beacon, and stay deferred.
