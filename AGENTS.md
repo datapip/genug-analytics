@@ -106,7 +106,8 @@ visibly broken, which is the failure mode this project cares most about.
   failing.
 - What the owner writes for the agent lives in a **second** directory,
   `CONTEXT_PATH` (default `/data/context`): `ground-rules.md` (how to
-  answer) and `history.json` (what happened to the site). Never in
+  answer), `about.md` (what the site is for; absent until first saved)
+  and `history.json` (what happened to the site). Never in
   `EVENTS_PATH` —
   everything reading that one filters for `.json`, so prose put there
   would be skipped by the seeder and survive Reset events.
@@ -123,9 +124,13 @@ visibly broken, which is the failure mode this project cares most about.
   of the three, for clients that honor it. It names the resource and the
   tool, never repeats their content, so there is still exactly one place
   this document's text lives. Unlike
-  visitor text, it is instruction the agent may act on — which is why
-  the cockpit must not gain an edit box for it without deciding who may
-  write there, and why `READ_ONLY` (a published key) makes it public.
+  visitor text, it is instruction the agent may act on. So the cockpit
+  password is also a way to steer the agent: the cockpit rewrites
+  `ground-rules.md` and `about.md` whole and adds to `history.json`, a
+  trade `docs/decisions.md` accepts on purpose. Don't widen it: history
+  stays add-only from a form, and changing or removing an entry stays a
+  file edit. `READ_ONLY` (a published key) makes all of it public and
+  turns the cockpit's boxes read-only.
   An empty or unreadable file must never render as "nothing happened":
   a history the agent reads as evidence of no cause is the same
   plausible-while-wrong failure as an empty query result. The backup
@@ -135,8 +140,9 @@ visibly broken, which is the failure mode this project cares most about.
   parse instead of writing a fresh array over it. Anything that writes
   here is writing text a later session is told to act on, so it says
   where a fact may come from: what the person said, never what a tool
-  returned. Two writers: `add_history_note` (what the owner says
-  happened) and `lib/autoHistory.ts` (the three cockpit writes that
+  returned. Three writers: `add_history_note` and the cockpit's
+  add-note form (both what the owner says happened) and
+  `lib/autoHistory.ts` (the three cockpit writes that
   strand rows — rename, delete, Reset events), whose entries say
   "Recorded automatically" because the rest of the file is the owner's
   own words. A cockpit write that cannot strand a row does not log:
